@@ -1,0 +1,93 @@
+
+name: Build AitherOS for ASUS C201PA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aitheros-c201-build
+  cancel-in-progress: false
+
+jobs:
+  build-c201:
+    name: Build ARMv7 image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Check out builder repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang lld llvm \
+            curl git ca-certificates \
+            uidmap qemu-user-static binfmt-support \
+            debootstrap device-tree-compiler \
+            e2fsprogs dosfstools parted \
+            xz-utils zstd \
+            python3 pkg-config libssl-dev
+
+      - name: Configure subordinate IDs
+        run: |
+          sudo usermod --add-subuids 100000-165535 "$USER"
+          sudo usermod --add-subgids 100000-165535 "$USER"
+          command -v newuidmap
+          command -v newgidmap
+
+      - name: Register ARM emulation
+        run: |
+          sudo update-binfmts --enable qemu-arm
+          sudo update-binfmts --display qemu-arm
+          test -e /proc/sys/fs/binfmt_misc/qemu-arm
+          grep -q enabled /proc/sys/fs/binfmt_misc/qemu-arm
+
+      - name: Install Rust
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install stable --profile minimal
+          "$HOME/.cargo/bin/rustup" default stable
+
+      - name: Download public AitherOS source
+        run: |
+          git clone --depth 1 \
+            https://github.com/AitherNexus/AitherOS.git AitherOS
+          test -f AitherOS/scripts/build-local.sh
+          test -d AitherOS/overlay
+
+      - name: Check build environment
+        run: |
+          echo "Runner: $(uname -a)"
+          grep "^$USER:" /etc/subuid || true
+          grep "^$USER:" /etc/subgid || true
+          cat /proc/sys/fs/binfmt_misc/qemu-arm
+
+      - name: Build AitherOS
+        working-directory: AitherOS
+        env:
+          CARGO_BUILD_JOBS: "2"
+        run: bash scripts/build-local.sh
+
+      - name: Upload AitherOS image
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AitherOS-ASUS-C201PA-ARMv7
+          path: |
+            AitherOS/dist/aither-os-c201.img.xz
+            AitherOS/dist/aither-os-c201.img.xz.sha256
+            AitherOS/dist/build-info.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
