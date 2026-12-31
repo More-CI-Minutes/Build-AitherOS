@@ -1,4 +1,3 @@
-
 name: Build AitherOS for ASUS C201PA
 
 on:
@@ -47,6 +46,7 @@ jobs:
             python3 \
             pkg-config \
             libssl-dev \
+            openssl \
             util-linux
 
       - name: Configure subordinate IDs
@@ -157,13 +157,23 @@ jobs:
         working-directory: AitherOS
         env:
           CARGO_BUILD_JOBS: "2"
+          AITHER_OS_PASSWORD: ${{ secrets.AITHER_OS_PASSWORD }}
         run: |
+          set -euo pipefail
+
+          if [ -z "${AITHER_OS_PASSWORD:-}" ]; then
+            echo "ERROR: AITHER_OS_PASSWORD GitHub secret is missing."
+            exit 1
+          fi
+
           chmod +x scripts/build-local.sh
           bash scripts/build-local.sh
 
       - name: Verify build output
         working-directory: AitherOS
         run: |
+          set -euo pipefail
+
           echo "========== BUILD OUTPUT =========="
 
           ls -lh dist/
