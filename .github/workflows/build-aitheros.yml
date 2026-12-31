@@ -46,7 +46,8 @@ jobs:
             zstd \
             python3 \
             pkg-config \
-            libssl-dev
+            libssl-dev \
+            util-linux
 
       - name: Configure subordinate IDs
         run: |
@@ -61,6 +62,26 @@ jobs:
 
           echo "Subordinate GID configuration:"
           grep "^$USER:" /etc/subgid || true
+
+      - name: Allow unprivileged user namespaces
+        run: |
+          SYSCTL="/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
+
+          if [ ! -e "$SYSCTL" ]; then
+            echo "ERROR: AppArmor user namespace sysctl is unavailable."
+            exit 1
+          fi
+
+          echo "Current restriction:"
+          cat "$SYSCTL"
+
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+          echo "Verifying restriction is disabled:"
+          test "$(cat "$SYSCTL")" = "0"
+
+          echo "Testing unprivileged user namespaces:"
+          unshare --user --map-root-user sh -c 'id'
 
       - name: Register ARM emulation
         uses: docker/setup-qemu-action@v3
@@ -120,6 +141,10 @@ jobs:
           echo "========== UID MAPPING =========="
           command -v newuidmap
           command -v newgidmap
+
+          echo "========== USER NAMESPACES =========="
+          cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+          unshare --user --map-root-user sh -c 'id'
 
           echo "========== ARM EMULATION =========="
           cat /proc/sys/fs/binfmt_misc/qemu-arm
